@@ -7,8 +7,4 @@ Para executar o projeto:
 ```bash
 make run
 ```
-### Documetação
-Swagger disponível em:
-http://127.0.0.1:5000/apidocs/
 
-### Rotas:
