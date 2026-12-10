@@ -1,0 +1,112 @@
+import pika
+import json
+import os
+import threading
+import requests
+from contextlib import asynccontextmanager
+from fastapi import Body, FastAPI, HTTPException
+from security import verificar_evento, assinar_evento
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CAMINHO_CHAVE_PRIVADA = os.path.join(BASE, "ms_pagamento.pem")
+CAMINHO_CHAVES_PUBLICAS = os.path.join(BASE, "chaves_publicas")
+
+CHECKOUTS = {}
+RESOLVIDOS = set()
+
+def publicar(channel, routing_key, dados_evento):
+    envelope = assinar_evento(dados_evento, "ms_pagamento", CAMINHO_CHAVE_PRIVADA)
+    channel.basic_publish(
+        exchange='eCommerce',
+        routing_key=routing_key,
+        body=json.dumps(envelope),
+        properties=pika.BasicProperties(
+            content_type='application/json',
+            delivery_mode=pika.DeliveryMode.Persistent
+        )
+    )
+    print(f"    Enviado ({routing_key}): {dados_evento.get('id_pedido')}")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    threading.Thread(target=iniciar_ms_pagamento, daemon=True).start()
+    yield
+
+api = FastAPI(lifespan=lifespan)
+
+@api.get('/charges/{id_pedido}')
+def consultar_cobranca(id_pedido: str):
+    url = CHECKOUTS.get(id_pedido)
+    if not url:
+        raise HTTPException(404, "cobrança não encontrada")
+    return {"checkoutUrl": url}
+
+@api.post('/webhook')
+def webhook(d: dict | None = Body(default=None)):
+    d = d or {}
+    id_pedido, status = d.get("orderId"), d.get("status")
+    if not id_pedido or status not in ("APROVADO", "RECUSADO"):
+        raise HTTPException(400, "payload inválido")
+    if id_pedido in RESOLVIDOS:
+        return {"ok": True, "ignorado": True}
+
+    if status == "APROVADO":
+        rk = 'pagamento.aprovado'
+        payload = {"id_pedido": id_pedido, "status": "PAGAMENTO_APROVADO"}
+    else:
+        rk = 'pagamento.recusado'
+        payload = {"id_pedido": id_pedido, "status": "PAGAMENTO_RECUSADO",
+                   "motivo": "Pagamento recusado"}
+
+    conn = pika.BlockingConnection(
+        pika.ConnectionParameters(host='localhost', virtual_host='my_vhost'))
+    try:
+        ch = conn.channel()
+        ch.exchange_declare(exchange='eCommerce', exchange_type='direct')
+        publicar(ch, rk, payload)
+        RESOLVIDOS.add(id_pedido)
+    finally:
+        conn.close()
+    return {"ok": True}
+
+def criar_cobranca(id_pedido):
+    r = requests.post(f"http://localhost:5003/charges", json={
+        "orderId": id_pedido,
+        "webhookUrl": "http://localhost:5002/webhook"
+    }, timeout=3)
+    r.raise_for_status()
+    return r.json()["checkoutUrl"]
+
+def callback(ch, method, properties, body):
+    envelope = json.loads(body.decode('utf-8'))
+    if not verificar_evento(envelope, CAMINHO_CHAVES_PUBLICAS):
+        print(f"    Assinatura inválida! Evento '{method.routing_key}' descartado.")
+        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=False)
+        return
+    
+    dados = envelope.get('payload', {})
+    id_pedido = dados.get('id_pedido')
+    print("-" * 40)
+    print(f"Routing Key: {method.routing_key}")
+    print(f"ID do Pedido: {id_pedido}")
+
+    if method.routing_key == 'pedido.estoque_ok':
+        CHECKOUTS[id_pedido] = criar_cobranca(id_pedido)
+        
+    print("-" * 40)
+    ch.basic_ack(delivery_tag=method.delivery_tag)
+
+def iniciar_ms_pagamento():
+    connection = pika.BlockingConnection(
+        pika.ConnectionParameters(host='localhost', virtual_host='my_vhost'))
+    channel = connection.channel()
+    channel.exchange_declare(exchange='eCommerce', exchange_type='direct')
+
+    queue_name = 'ms_fila_pagamento'
+    channel.queue_declare(queue=queue_name, durable=True)
+    channel.queue_bind(exchange='eCommerce', queue=queue_name, routing_key='pedido.estoque_ok')
+
+    print('     Aguardando eventos de pagamento. Para sair pressione CTRL+C')
+    channel.basic_qos(prefetch_count=1)
+    channel.basic_consume(queue=queue_name, on_message_callback=callback, auto_ack=False)
+    channel.start_consuming()

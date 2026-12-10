@@ -1,0 +1,7 @@
+principal: python3 -u -m uvicorn ms_principal:app --host 0.0.0.0 --port 5000
+pagamento: python3 -u -m uvicorn ms_pagamento:api --app-dir ms_pagamento --host 0.0.0.0 --port 5002
+estoque: python3 -u ms_estoque/ms_estoque.py
+entrega: python3 -u ms_entrega/ms_entrega.py
+estoque_api: python3 -u -m uvicorn consulta_estoque:app --app-dir ms_estoque --port 5001
+mock_pagamento: python3 -u -m uvicorn mock_pagamento:app --app-dir mock_pagamento --port 5003
+promocoes: python3 -u ms_promocoes/ms_promocoes.py
