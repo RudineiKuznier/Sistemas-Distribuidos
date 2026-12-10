@@ -303,6 +303,9 @@ def sse_order_stream(order_id):
     q = queue.Queue()
     if order_id not in sse_subscribers:
         sse_subscribers[order_id] = []
+
+
+
     sse_subscribers[order_id].append(q)
 
     pedido = PEDIDOS.get(order_id, {})
@@ -312,6 +315,7 @@ def sse_order_stream(order_id):
         while True:
             data = q.get()
             yield f"data: {json.dumps(data)}\n\n"
+            
     except GeneratorExit:
         sse_subscribers[order_id].remove(q)
 

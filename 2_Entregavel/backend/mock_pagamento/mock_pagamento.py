@@ -21,16 +21,22 @@ async function enviar(status) {
 </script>
 """
 
+#5002 faz um post informando orderId webhookUrl
 @app.post('/charges')
 def criar_cobranca():
     d = request.get_json()
     COBRANCAS[d["orderId"]] = d["webhookUrl"]
+
+    print(f"Pedido {d['orderId']} -> Webhook URL: {d['webhookUrl']}") #DEBUG
+
     return {"checkoutUrl": f"http://localhost:5003/checkout/{d['orderId']}"}, 201
 
+#Acesso realizado pelo cliente
 @app.get('/checkout/<oid>')
 def checkout(oid):
     return PAGINA.replace("{oid}", oid)
 
+#Após escolha interface
 @app.post('/checkout/<oid>/result')
 def resultado(oid):
     webhook_url = COBRANCAS.get(oid)
@@ -43,7 +49,7 @@ def resultado(oid):
 
     try:
         resposta = requests.post(
-            webhook_url,
+            webhook_url, #5002 enviando o { orderId, status }
             json={"orderId": oid, "status": status},
             timeout=3,
         )

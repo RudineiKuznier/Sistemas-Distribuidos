@@ -10,9 +10,6 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 CAMINHO_CHAVE_PRIVADA = os.path.join(BASE, "ms_pagamento.pem")
 CAMINHO_CHAVES_PUBLICAS = os.path.join(BASE, "chaves_publicas")
 
-MOCK_URL = os.getenv("MOCK_URL", "http://localhost:5003")
-WEBHOOK_URL = os.getenv("WEBHOOK_URL", "http://localhost:5002/webhook")
-
 CHECKOUTS = {} 
 
 api = Flask(__name__)
@@ -30,6 +27,7 @@ def publicar(channel, routing_key, dados_evento):
     )
     print(f"    Enviado ({routing_key}): {dados_evento.get('id_pedido')}")
 
+#não existe esse endpoint
 @api.get('/charges/<id_pedido>')
 def consultar_cobranca(id_pedido):
     url = CHECKOUTS.get(id_pedido)
@@ -68,9 +66,9 @@ def webhook():
     return {"ok": True}, 200
 
 def criar_cobranca(id_pedido):
-    r = requests.post(f"{MOCK_URL}/charges", json={
+    r = requests.post(f"http://localhost:5003/charges", json={
         "orderId": id_pedido,
-        "webhookUrl": WEBHOOK_URL
+        "webhookUrl": "http://localhost:5002/webhook"
     }, timeout=3)
     r.raise_for_status()
     return r.json()["checkoutUrl"]

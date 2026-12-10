@@ -1,6 +1,6 @@
 id,name,price,category,stock
-1,Camiseta,89,Vestuário,0
-2,Calça,149.90,Vestuário,1
-3,Tênis,299,Calçados,7
-4,Mochila,120,Acessórios,7
-5,Casaco,250,Vestuário,4
+1,Camiseta,89,Vestuário,100
+2,Calça,149.90,Vestuário,96
+3,Tênis,299,Calçados,102
+4,Mochila,120,Acessórios,101
+5,Casaco,250,Vestuário,99
